@@ -2,21 +2,21 @@
 #ifndef __CURVE_SIGS_H__
 #define __CURVE_SIGS_H__
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void curve25519_keygen(unsigned char* curve25519_pubkey_out,
-                       unsigned char* curve25519_privkey_in);
+/* returns 0 on success, -2 on internal failure */
+int curve25519_sign(unsigned char* signature_out,
+                    const unsigned char* curve25519_privkey,
+                    const unsigned char* msg, size_t msg_len);
 
-void curve25519_sign(unsigned char* signature_out,
-                     unsigned char* curve25519_privkey,
-                     unsigned char* msg, unsigned long msg_len);
-
-/* returns 0 on success */
-int curve25519_verify(unsigned char* signature,
-                      unsigned char* curve25519_pubkey,                      
-                      unsigned char* msg, unsigned long msg_len);
+/* returns 0 on success, -1 on invalid signature, -2 on internal failure */
+int curve25519_verify(const unsigned char* signature,
+                      const unsigned char* curve25519_pubkey,
+                      const unsigned char* msg, size_t msg_len);
 
 /* helper function - modified version of crypto_sign() to use 
    explicit private key */

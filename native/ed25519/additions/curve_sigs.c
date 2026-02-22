@@ -4,45 +4,33 @@
 #include "curve_sigs.h"
 #include "crypto_sign.h"
 
-void curve25519_keygen(unsigned char* curve25519_pubkey_out,
-                       unsigned char* curve25519_privkey_in)
-{
-  ge_p3 ed_pubkey_point; /* Ed25519 pubkey point */
-  unsigned char ed_pubkey[32]; /* privkey followed by pubkey */
-  fe ed_y, one, ed_y_plus_one, one_minus_ed_y, inv_one_minus_ed_y;
-  fe mont_x;
-
-  /* Perform a fixed-base multiplication of the Edwards base point,
-     (which is efficient due to precalculated tables), then convert
-     to the Curve25519 montgomery-format public key.  In particular,
-     convert Curve25519's "montgomery" x-coordinate into an Ed25519
-     "edwards" y-coordinate:
-
-     mont_x = (ed_y +1 1) / (1 - ed_y)
-  */
-
-  ge_scalarmult_base(&ed_pubkey_point, curve25519_privkey_in);
-  ge_p3_tobytes(ed_pubkey, &ed_pubkey_point);
-  ed_pubkey[31] = ed_pubkey[31] & 0x7F; /* Mask off sign bit */
-  fe_frombytes(ed_y, ed_pubkey);
-
-  fe_1(one);
-  fe_add(ed_y_plus_one, ed_y, one);
-  fe_sub(one_minus_ed_y, one, ed_y);  
-  fe_invert(inv_one_minus_ed_y, one_minus_ed_y);
-  fe_mul(mont_x, ed_y_plus_one, inv_one_minus_ed_y);
-  fe_tobytes(curve25519_pubkey_out, mont_x);    
-}
-
-void curve25519_sign(unsigned char* signature_out,
-                     unsigned char* curve25519_privkey,
-                     unsigned char* msg, unsigned long msg_len)
+int curve25519_sign(unsigned char* signature_out,
+                    const unsigned char* curve25519_privkey,
+                    const unsigned char* msg, size_t msg_len)
 {
   ge_p3 ed_pubkey_point; /* Ed25519 pubkey point */
   unsigned char ed_keypair[64]; /* privkey followed by pubkey */
-  unsigned char* sigbuf = (unsigned char*)malloc(msg_len + 64); /* working buffer */
+  const unsigned char empty_msg = 0;
+  unsigned char* sigbuf = NULL; /* working buffer */
   unsigned long long sigbuf_out_len = 0;
   unsigned char sign_bit = 0;
+
+  if (!signature_out || !curve25519_privkey || (!msg && msg_len > 0)) {
+    return -2;
+  }
+
+  if (msg_len > ((size_t)-1) - 64) {
+    return -2;
+  }
+
+  if (!msg) {
+    msg = &empty_msg;
+  }
+
+  sigbuf = (unsigned char*)malloc(msg_len + 64);
+  if (!sigbuf) {
+    return -2;
+  }
 
   /* Convert the Curve25519 privkey to an Ed25519 keypair */
   memmove(ed_keypair, curve25519_privkey, 32);
@@ -51,28 +39,50 @@ void curve25519_sign(unsigned char* signature_out,
   sign_bit = ed_keypair[63] & 0x80;
 
   /* Perform an Ed25519 signature with explicit private key */
-  crypto_sign_modified(sigbuf, &sigbuf_out_len, msg, msg_len, ed_keypair);
+  if (crypto_sign_modified(sigbuf, &sigbuf_out_len, msg, msg_len, ed_keypair) != 0) {
+    memset(ed_keypair, 0, sizeof(ed_keypair));
+    free(sigbuf);
+    return -2;
+  }
   memmove(signature_out, sigbuf, 64);
 
   /* Encode the sign bit into signature (in unused high bit of S) */
   signature_out[63] &= 0x7F; /* bit should be zero already, but just in case */
   signature_out[63] |= sign_bit;
   
+  memset(ed_keypair, 0, sizeof(ed_keypair));
   free(sigbuf);
+  return 0;
 }
 
-int curve25519_verify(unsigned char* signature,
-                      unsigned char* curve25519_pubkey,
-                      unsigned char* msg, unsigned long msg_len)
+int curve25519_verify(const unsigned char* signature,
+                      const unsigned char* curve25519_pubkey,
+                      const unsigned char* msg, size_t msg_len)
 {
   fe mont_x, mont_x_minus_one, mont_x_plus_one, inv_mont_x_plus_one;
   fe one;
   fe ed_y;
   unsigned char ed_pubkey[32];
+  unsigned char sig_copy[64];
+  const unsigned char empty_msg = 0;
   unsigned long long some_retval;
   unsigned char* verifybuf = NULL;
   unsigned char* verifybuf2 = NULL;
   int retval;
+
+  if (!signature || !curve25519_pubkey || (!msg && msg_len > 0)) {
+    return -2;
+  }
+
+  if (msg_len > ((size_t)-1) - 64) {
+    return -2;
+  }
+
+  if (!msg) {
+    msg = &empty_msg;
+  }
+
+  memmove(sig_copy, signature, 64);
 
   /* Convert the Curve25519 public key into an Ed25519 public key.  In
      particular, convert Curve25519's "montgomery" x-coordinate into an
@@ -92,15 +102,22 @@ int curve25519_verify(unsigned char* signature,
 
   /* Copy the sign bit, and remove it from signature */
   ed_pubkey[31] &= 0x7F;  /* bit should be zero already, but just in case */
-  ed_pubkey[31] |= (signature[63] & 0x80);
-  signature[63] &= 0x7F;
+  ed_pubkey[31] |= (sig_copy[63] & 0x80);
+  sig_copy[63] &= 0x7F;
 
   /* Allocate buffers for verification */
   verifybuf = (unsigned char*)malloc(msg_len + 64);
   verifybuf2 = (unsigned char*)malloc(msg_len + 64);
+  if (!verifybuf || !verifybuf2) {
+    free(verifybuf);
+    free(verifybuf2);
+    return -2;
+  }
 
-  memmove(verifybuf, signature, 64);
-  memmove(verifybuf+64, msg, msg_len);
+  memmove(verifybuf, sig_copy, 64);
+  if (msg_len > 0) {
+    memmove(verifybuf + 64, msg, msg_len);
+  }
 
   /* Perform an Ed25519 verification */
   retval = crypto_sign_open(verifybuf2, &some_retval, verifybuf, 64 + msg_len, ed_pubkey);

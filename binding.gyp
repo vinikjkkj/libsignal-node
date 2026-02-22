@@ -45,7 +45,6 @@
       "./native/ed25519/open.c",
       "./native/ed25519/sc_muladd.c",
       "./native/ed25519/sc_reduce.c",
-      "./native/ed25519/sign.c",
       "./native/ed25519/sha512/sha2big.c",
       "./native/ed25519/sha512/crypto_hash_sha512.c",
       "./src/crypto_binding.cpp"

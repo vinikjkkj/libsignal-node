@@ -33,15 +33,13 @@ function scrubPubKeyFormat(pubKey) {
 
 exports.createKeyPair = async function(privKey) {
     validatePrivKey(privKey);
-    const keys = await curve25519.keyPair(privKey);
-    // prepend version byte
-    var origPub = new Uint8Array(keys.pubKey);
-    var pub = new Uint8Array(33);
-    pub.set(origPub, 1);
+    const keys = await curve25519.keyPairBuffer(privKey);
+    const pub = Buffer.alloc(33);
+    pub.set(keys.pubKey, 1);
     pub[0] = 5;
     return {
-        pubKey: Buffer.from(pub),
-        privKey: Buffer.from(keys.privKey)
+        pubKey: pub,
+        privKey: keys.privKey
     };
 };
 
@@ -51,7 +49,7 @@ exports.calculateAgreement = async function(pubKey, privKey) {
     if (!pubKey || pubKey.byteLength != 32) {
         throw new Error("Invalid public key");
     }
-    return Buffer.from(await curve25519.sharedSecret(pubKey, privKey));
+    return await curve25519.sharedSecretBuffer(pubKey, privKey);
 };
 
 exports.calculateSignature = async function(privKey, message) {
@@ -59,7 +57,7 @@ exports.calculateSignature = async function(privKey, message) {
     if (!message) {
         throw new Error("Invalid message");
     }
-    return Buffer.from(await curve25519.sign(privKey, message));
+    return await curve25519.signBuffer(privKey, message);
 };
 
 exports.verifySignature = async function(pubKey, msg, sig, isInit) {
@@ -73,7 +71,7 @@ exports.verifySignature = async function(pubKey, msg, sig, isInit) {
     if (!sig || sig.byteLength != 64) {
         throw new Error("Invalid signature");
     }
-    return isInit ? true : await curve25519.verify(pubKey, msg, sig);
+    return isInit ? true : await curve25519.verifyBuffer(pubKey, msg, sig);
 };
 
 exports.generateKeyPair = async function() {

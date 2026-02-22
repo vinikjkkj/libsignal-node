@@ -1,6 +1,3 @@
-#include <string.h>
-#include "compare.h"
-
 /* Const-time comparison from SUPERCOP, but here it's only used for 
    signature verification, so doesn't need to be const-time.  But
    copied the nacl version anyways. */
